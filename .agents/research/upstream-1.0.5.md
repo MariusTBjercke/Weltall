@@ -84,3 +84,39 @@ Merge, as a real merge commit, as with 1.0.3.
 
 Decisions for the owner: whether the next release is `1.0.5-fork.1`, and whether to take upstream's
 `-x64` release file names.
+
+## Outcome
+
+Merged as commit `6cb65cf` on 2026-12-06. The version is `1.0.5-fork.1`; `release.py` keeps the
+fork's suffixed versions and `--configuration` and takes upstream's `-x64` file names.
+
+The field rendering keeps both fixes:
+
+- Upstream's standing sprites on their own objects (`FFieldSceneDraw::FirstSpriteRow`), so every move
+  of the view moves their origins alone and they keep facing the screen.
+- The fork's `FieldCharacterOffset(Character, Latest, Previous, Alpha)`, which returns only the
+  character's own movement, now places those objects' origins as well as the floor shadows.
+- The fork's `MoveFieldSceneQuadView` moves the identity (`Draw.ViewObject`: the floor shadows,
+  particles and children's models) and now also every sprite object's origin, so the sprites ride
+  the blended view as the shadows do, and nothing is turned twice.
+- `AddGearObjects` comes before the characters, as upstream has it, so the sprites' rows come last.
+
+The fork's flicker and sorting fixes (one-sided gear polygons left out per frame, gear parts sorted
+by depth, shadows drawn against the depth buffer, a model always in front of its own floor shadow,
+a gear's shadow under its feet) live in files upstream did not touch, apart from an Adreno 650 line
+in `FieldSceneRendering.cpp`; they merged without conflict. Upstream did not fix the same flicker
+in its own way.
+
+One hidden collision fixed in the merge: upstream's new picture-only frame (a map loading under the
+outgoing map's picture) clears the screen layer, so it now clears the fork's `MessageRange` too.
+
+Verified on the merge: `ctest --preset windows` 2012 of 2037 pass, and the 25 aborts are all the
+missing-data `SKIP` (six new upstream tests need Perfect Works' files;
+`.agents/tests/expected-aborts.txt` is updated); the editor's automation tests 89 of 89, among them
+new checks that `MoveFieldSceneQuadView` moves a standing sprite's origin, keeps it facing the
+screen and turns its shadow with the floor.
+
+Not verified by a test: how the party, its shadows and the see-through bubble look while the free
+camera turns in the play folder. Upstream also added a cutscene watch to the presenter
+(`CutsceneWatch`) beside the fork's own marking of the party outside cutscenes; they do not
+conflict, but could become one later.

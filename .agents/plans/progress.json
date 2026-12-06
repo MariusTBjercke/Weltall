@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-14T17:35:00Z",
+  "updated": "2026-12-06T12:00:00Z",
   "items": [
     {
       "id": "01",
@@ -154,6 +154,29 @@
       "verify": "the owner turned the camera on the field from D:\\Games\\Weltall and accepted it; the editor's 85 automation tests and Scripts/package.py Development's check",
       "blocked_by": [],
       "evidence": ".agents/research/field-view-lag.md"
+    },
+    {
+      "id": "09",
+      "title": "Take upstream 1.0.4 and 1.0.5 into the fork",
+      "status": "in_progress",
+      "owner": "agent",
+      "files": [
+        "Config/DefaultGame.ini",
+        "Scripts/release.py",
+        "Source/Weltall/Private/Rendering/FieldFrameDraw.cpp",
+        "Source/Weltall/Private/Rendering/FieldFrameGeometry.cpp",
+        "Source/Weltall/Private/Rendering/FieldPictureStretch.cpp",
+        "Source/Weltall/Public/Rendering/FieldSceneRendering.h",
+        "Source/WeltallCore/Private/Field/FieldFrameScreen.cpp",
+        "Source/WeltallCore/Private/Menu/MenuSettingsPages.cpp",
+        "Source/WeltallEditor/Private/Tests/FieldFrameRenderingTest.cpp",
+        ".agents/tests/expected-aborts.txt"
+      ],
+      "verify": "ctest --preset windows in Tests/ (2012 of 2037 pass; the 25 aborts are the listed ones), the editor's 89 automation tests, Scripts/package.py Development's check, and the owner turns the free camera on the field from D:\\Games\\Weltall with see-through scenery on",
+      "blocked_by": [
+        "the owner's look at the party, its shadows and the gears while the free camera turns"
+      ],
+      "evidence": ".agents/research/upstream-1.0.5.md"
     }
   ]
 }
