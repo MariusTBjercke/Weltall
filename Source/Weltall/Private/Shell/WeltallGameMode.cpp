@@ -14,6 +14,7 @@
 #include "Screens/GameLoopScreen.h"
 #include "Screens/GameScreenSubsystem.h"
 #include "Shell/DeviceFilesSubsystem.h"
+#include "Shell/FolderDialog.h"
 #include "Shell/GameDiscsSubsystem.h"
 #include "Shell/GameModsSubsystem.h"
 #include "Shell/GameAssetsSubsystem.h"
@@ -25,6 +26,11 @@
 #include "WeltallLog.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
+
+#if PLATFORM_ANDROID
+#include "Android/AndroidApplication.h"
+#include "Android/AndroidJNI.h"
+#endif
 
 #include <filesystem>
 #include <string>
@@ -66,6 +72,8 @@ void AWeltallGameMode::BeginPlay()
 	Super::BeginPlay();
 	// Nothing in the world moves by physics: its scene is never stepped.
 	GetWorld()->bShouldSimulatePhysics = false;
+	ChoosingChanged = GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>()->OnChoosingChanged.AddUObject(this, &AWeltallGameMode::FollowInput);
+	FollowInput();
 	if (StartGame())
 	{
 		return;
@@ -82,7 +90,13 @@ void AWeltallGameMode::AwaitDiscs()
 	}
 	else
 	{
-		ShowNotice(DiscsMissing(), false);
+		TArray<FNoticeButton> Buttons;
+		if (FolderDialog::IsAvailable())
+		{
+			UGameDiscsSubsystem* Discs = GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>();
+			Buttons.Add({TextOf(std::string(Weltall::OptionsText::Discs::ChooseFolderButton)), [Discs]() { Discs->ChooseFolder(); }});
+		}
+		ShowNotice(DiscsMissing(), false, MoveTemp(Buttons));
 	}
 	GetWorldTimerManager().SetTimer(LookAgain, this, &AWeltallGameMode::LookForDiscs, 2.0f, true);
 }
@@ -160,6 +174,10 @@ void AWeltallGameMode::FollowTransfer()
 
 void AWeltallGameMode::ShowNotice(const FText& Text, bool bOverPicture, TArray<FNoticeButton> Buttons, TFunction<FText()> Below)
 {
+	if (UDeviceFilesSubsystem::UsesPicker())
+	{
+		Buttons.Add({NSLOCTEXT("Weltall", "ExitGame", "Exit"), [this]() { QuitGame(); }});
+	}
 	HideNotice();
 	const FGameNotice Shown = MakeGameNotice(Text, bOverPicture, MoveTemp(Buttons));
 	Notice = Shown.Widget;
@@ -172,6 +190,8 @@ void AWeltallGameMode::ShowNotice(const FText& Text, bool bOverPicture, TArray<F
 	}
 	if (!Shown.Buttons.IsEmpty())
 	{
+		NoticeButton = Shown.Buttons[0];
+		FollowInput();
 		// A controller or a keyboard presses the buttons too.
 		FSlateApplication::Get().SetAllUserFocus(Shown.Buttons[0], EFocusCause::SetDirectly);
 	}
@@ -198,13 +218,58 @@ void AWeltallGameMode::HideNotice()
 	NoticeText.Reset();
 	NoticeBelow.Reset();
 	NoticeBelowText.Reset();
+	if (NoticeButton)
+	{
+		NoticeButton.Reset();
+		FollowInput();
+	}
+}
+
+void AWeltallGameMode::FollowInput()
+{
+	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (Player == nullptr)
+	{
+		return;
+	}
+#if PLATFORM_ANDROID
+	// A touch reaches a notice's buttons through the game's own input.
+	const bool bPointer = false;
+#else
+	const bool bPointer = NoticeButton.IsValid() || GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>()->IsChoosingFolder();
+#endif
+	if (bPointer)
+	{
+		FInputModeGameAndUI Mode;
+		if (NoticeButton)
+		{
+			Mode.SetWidgetToFocus(NoticeButton);
+		}
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		Player->SetInputMode(Mode);
+	}
+	else
+	{
+		Player->SetInputMode(FInputModeGameOnly());
+	}
+	Player->SetShowMouseCursor(bPointer);
 }
 
 FText AWeltallGameMode::DiscsMissing() const
 {
 	namespace Text = Weltall::OptionsText::Discs;
-	const std::u8string FolderName = std::filesystem::path(*UGameDiscsSubsystem::GamesFolder()).make_preferred().u8string();
-	std::string Message = std::string(Text::Missing) + "\n\n" + Weltall::OptionsText::Fill(Text::WhereTheyGo, {std::string(FolderName.begin(), FolderName.end())});
+	const auto Shown = [](const FString& Folder)
+	{
+		const std::u8string Name = std::filesystem::path(*Folder).make_preferred().u8string();
+		return std::string(Name.begin(), Name.end());
+	};
+	std::string Message = std::string(Text::Missing) + "\n\n" + Weltall::OptionsText::Fill(Text::WhereTheyGo, {Shown(UGameDiscsSubsystem::GamesFolder())});
+	Message += "\n\n" + (FolderDialog::IsAvailable() ? std::string(Text::ChooseFolder) : Weltall::OptionsText::Fill(Text::FolderSetting, {Shown(UPlayerSettingsSubsystem::SettingsFile())}));
+	if (const FString Chosen = GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>()->ChosenFolder(); !Chosen.IsEmpty())
+	{
+		Message += "\n\n" + Weltall::OptionsText::Fill(Text::ChosenFolder, {Shown(Chosen)});
+	}
 	const std::string Found = DiscsFound();
 	if (!Found.empty())
 	{
@@ -218,11 +283,12 @@ std::string AWeltallGameMode::DiscsFound() const
 	namespace Text = Weltall::OptionsText::Discs;
 	const Weltall::FGameLibrary& Library = GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>()->Library();
 	const std::filesystem::path Folder = std::filesystem::path(*UGameDiscsSubsystem::GamesFolder()).make_preferred();
-	// Files by their place in the Games folder.
+	// Files by their place in the Games folder, those of the disc folder by their whole path.
 	const auto Shown = [&Folder](const std::filesystem::path& File)
 	{
 		const std::filesystem::path Relative = File.lexically_relative(Folder);
-		const std::u8string Name = (Relative.empty() ? File : Relative).u8string();
+		const bool bInGames = !Relative.empty() && *Relative.begin() != "..";
+		const std::u8string Name = (bInGames ? Relative : File.lexically_normal().make_preferred()).u8string();
 		return std::string(Name.begin(), Name.end());
 	};
 	std::string Message;
@@ -337,6 +403,17 @@ FText AWeltallGameMode::LogSaved() const
 	}
 }
 
+void AWeltallGameMode::QuitGame()
+{
+#if PLATFORM_ANDROID
+	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+	static const jmethodID Finish = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "finishAndRemoveTask", "()V", false);
+	FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, Finish);
+#else
+	UKismetSystemLibrary::QuitGame(GetWorld(), nullptr, EQuitPreference::Quit, false);
+#endif
+}
+
 bool AWeltallGameMode::StartGame()
 {
 	UGameInstance* Game = GetGameInstance();
@@ -379,16 +456,17 @@ bool AWeltallGameMode::StartGame()
 	UGameAssetsSubsystem* Assets = Game->GetSubsystem<UGameAssetsSubsystem>();
 	Screen->SetMenuAssets(Assets);
 	Screen->SetMenuDeviceFiles(Game->GetSubsystem<UDeviceFilesSubsystem>()->Files());
+	Screen->SetMenuDiscFolder(Discs->FolderChooser());
 	Screen->SetMenuMods([Mods]() { return Mods->MenuMods(); });
 	Screen->SetPerfectWorksSubtitles(Mods->PerfectWorksSubtitles(), Mods->MenuMods().PerfectWorksInUse.bEnabled);
 	Screen->SetDisplayModes([Window = Game->GetSubsystem<UGameWindowSubsystem>()]() { return Window->Modes(); });
 	Screen->SetSettingsFollowed([Settings](const Weltall::FPlayerSettings& Changed) { Settings->Follow(Changed); });
 	Screen->SetSettingsKept([Settings](const Weltall::FPlayerSettings& Kept) { Settings->Change(Kept); });
-	Screen->SetQuit([World = TWeakObjectPtr<UWorld>(GetWorld())]()
+	Screen->SetQuit([Weak = TWeakObjectPtr<AWeltallGameMode>(this)]()
 	{
-		if (UWorld* Playing = World.Get())
+		if (AWeltallGameMode* Mode = Weak.Get())
 		{
-			UKismetSystemLibrary::QuitGame(Playing, nullptr, EQuitPreference::Quit, false);
+			Mode->QuitGame();
 		}
 	});
 	Screen->SetDiscSought([Discs, Assets, Mods](Weltall::EDiscRelease Release)
@@ -421,6 +499,7 @@ void AWeltallGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(LookAgain);
 	HideNotice();
 	GetGameInstance()->GetSubsystem<UPlayerSettingsSubsystem>()->OnSettingsChanged.Remove(SettingsChanged);
+	GetGameInstance()->GetSubsystem<UGameDiscsSubsystem>()->OnChoosingChanged.Remove(ChoosingChanged);
 	GetGameInstance()->GetSubsystem<UGameScreenSubsystem>()->Close();
 	Super::EndPlay(EndPlayReason);
 }

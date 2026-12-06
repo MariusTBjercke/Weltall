@@ -127,9 +127,11 @@ namespace Weltall
 
 		namespace Modding
 		{
-			enum : int32 { Balance, Experience, Gold, Encounters, PartyChanges, ExplorationFastForward, Count };
-			constexpr int32 RewardRates = 5;
+			enum : int32 { Balance, Experience, Gold, Encounters, DeathblowLevels, BattleRules, ArenaRules, PartyChanges, ExplorationFastForward, Count };
+			constexpr int32 RewardRates = static_cast<int32>(OptionsText::Modding::RewardValues.size());
 			constexpr int32 EncounterRates = 5;
+			constexpr int32 BattleRuleChoices = static_cast<int32>(OptionsText::Modding::BattleRulesValues.size());
+			constexpr int32 ArenaRuleChoices = static_cast<int32>(OptionsText::Modding::ArenaRulesValues.size());
 		}
 
 		namespace PerfectWorks
@@ -154,12 +156,20 @@ namespace Weltall
 		namespace Display
 		{
 			enum : int32 { FullScreen, WindowSize, Aspect, IntegerScaling, Sorting, SceneryFilter, SpriteFilter, MovieFilter, Crt, AntiAliasing, Culling, Pilots, Gears, ChapterCards, MessageBoxScale,
-				MessageBoxBackground, TextSpeed, AutoAdvance, BattleSpeed, BattleFlashes, SeeThrough, BackgroundPause, Compass, Count };
+				MessageBoxBackground, TextSpeed, AutoAdvance, BattleSpeed, BattleFlashes, SeeThrough, BackgroundPause, Compass, CardAnimation, Count };
 
-			/** The window's rows (full screen, its size) are not there where the game has no window of its own: the rows after them move up. */
 			int32 Hidden(const FDisplayModes& Modes)
 			{
-				return Modes.WindowSizes.empty() ? Aspect : 0;
+				return (Modes.bSupportsFullscreen ? 0 : 1) + (Modes.WindowSizes.empty() ? 1 : 0);
+			}
+
+			int32 RowIndex(const FDisplayModes& Modes, int32 Row)
+			{
+				if (Modes.bSupportsFullscreen && Row == 0)
+				{
+					return FullScreen;
+				}
+				return Row + Hidden(Modes);
 			}
 
 			/** The size shown: the player's choice, the window's own until there is one. */
@@ -210,7 +220,7 @@ namespace Weltall
 
 		namespace Camera
 		{
-			enum : int32 { Zoom, Tilt, YieldsToScenes, Follow, Reset, Count };
+			enum : int32 { Zoom, Tilt, YieldsToScenes, Follow, Reset, OriginalView, Count };
 			/** The zoom in whole percent, a step of 5; the tilt in whole degrees. */
 			constexpr int32 ZoomStep = 5;
 		}
@@ -280,7 +290,7 @@ namespace Weltall
 		switch (Page)
 		{
 		case ESettingsPage::Display:
-			switch (Row + Display::Hidden(Modes))
+			switch (Display::RowIndex(Modes, Row))
 			{
 			case Display::FullScreen:
 				return Shown(Text::Display::FullScreen, OnOff(Settings.Display.bFullScreen));
@@ -327,6 +337,8 @@ namespace Weltall
 				return Shown(Text::Display::BattleSpeed, ChoiceName(Settings.BattleSpeed, Text::Display::BattleSpeedValues));
 			case Display::BattleFlashes:
 				return Shown(Text::Display::BattleFlashes, ChoiceName(Settings.Field.BattleFlashes, Text::Display::BattleFlashesValues));
+			case Display::CardAnimation:
+				return Shown(Text::Display::CardAnimation, ChoiceName(Settings.CardAnimation, Text::Display::CardAnimationValues));
 			case Display::Compass:
 				return Shown(Text::Display::Compass, ChoiceName(Settings.Field.Compass, Text::Display::CompassValues));
 			default:
@@ -341,6 +353,12 @@ namespace Weltall
 				return Shown(Text::Modding::Gold, ChoiceName(Settings.Balance.Gold, Text::Modding::RewardValues));
 			case Modding::Encounters:
 				return Shown(Text::Modding::Encounters, ChoiceName(Settings.Balance.Encounters, Text::Modding::EncounterValues));
+			case Modding::DeathblowLevels:
+				return Shown(Text::Modding::DeathblowLevels, OnOff(Settings.Balance.bDeathblowLevels));
+			case Modding::BattleRules:
+				return Shown(Text::Modding::BattleRules, ChoiceName(Settings.Balance.BattleRules, Text::Modding::BattleRulesValues));
+			case Modding::ArenaRules:
+				return Shown(Text::Modding::ArenaRules, ChoiceName(Settings.Balance.ArenaRules, Text::Modding::ArenaRulesValues));
 			case Modding::PartyChanges:
 				return Shown(Text::Modding::PartyChanges, OnOff(Settings.bPartyChangeAnywhere));
 			case Modding::ExplorationFastForward:
@@ -426,6 +444,8 @@ namespace Weltall
 		case ESettingsPage::Camera:
 			switch (Row)
 			{
+			case Camera::OriginalView:
+				return Shown(Text::Camera::OriginalView, OnOff(Settings.Camera.bOriginalView));
 			case Camera::Zoom:
 				return Shown(Text::Camera::Zoom, Text::Fill(Text::Camera::ZoomValue, {std::to_string(ZoomPercent(Settings.Camera.Zoom))}));
 			case Camera::Tilt:
@@ -479,7 +499,7 @@ namespace Weltall
 		switch (Page)
 		{
 		case ESettingsPage::Display:
-			switch (Row + Display::Hidden(Modes))
+			switch (Display::RowIndex(Modes, Row))
 			{
 			case Display::FullScreen:
 				Settings.Display.bFullScreen = !Settings.Display.bFullScreen;
@@ -548,6 +568,8 @@ namespace Weltall
 				return StepChoice(Settings.BattleSpeed, Direction, BattleSpeedCount);
 			case Display::BattleFlashes:
 				return StepChoice(Settings.Field.BattleFlashes, Direction, 3);
+			case Display::CardAnimation:
+				return StepChoice(Settings.CardAnimation, Direction, static_cast<int32>(OptionsText::Display::CardAnimationValues.size()));
 			case Display::Compass:
 				return StepChoice(Settings.Field.Compass, Direction, static_cast<int32>(OptionsText::Display::CompassValues.size()));
 			default:
@@ -563,6 +585,13 @@ namespace Weltall
 				return StepChoice(Settings.Balance.Gold, Direction, Modding::RewardRates);
 			case Modding::Encounters:
 				return StepChoice(Settings.Balance.Encounters, Direction, Modding::EncounterRates);
+			case Modding::DeathblowLevels:
+				Settings.Balance.bDeathblowLevels = !Settings.Balance.bDeathblowLevels;
+				return true;
+			case Modding::BattleRules:
+				return StepChoice(Settings.Balance.BattleRules, Direction, Modding::BattleRuleChoices);
+			case Modding::ArenaRules:
+				return StepChoice(Settings.Balance.ArenaRules, Direction, Modding::ArenaRuleChoices);
 			case Modding::PartyChanges:
 				Settings.bPartyChangeAnywhere = !Settings.bPartyChangeAnywhere;
 				return true;
@@ -591,7 +620,7 @@ namespace Weltall
 				Toggle(Mod.bStoryMode);
 				Mod.bRebalancedParty = Mod.bRebalancedParty && !Mod.bStoryMode;
 				Mod.bRebalancedEnemies = Mod.bRebalancedEnemies && !Mod.bStoryMode;
-				Mod.Arena = Mod.bStoryMode ? EPerfectWorksArena::Original : Mod.Arena;
+				Mod.Arena = Mod.bStoryMode ? EArenaRules::Original : Mod.Arena;
 				return true;
 			case PerfectWorks::Music:
 				return Toggle(Mod.bMusic);
@@ -605,7 +634,7 @@ namespace Weltall
 				return true;
 			case PerfectWorks::Arena:
 				StepChoice(Mod.Arena, Direction, PerfectWorks::ArenaChoices);
-				Mod.bStoryMode = Mod.bStoryMode && Mod.Arena == EPerfectWorksArena::Original;
+				Mod.bStoryMode = Mod.bStoryMode && Mod.Arena == EArenaRules::Original;
 				return true;
 			case PerfectWorks::Portraits:
 				return StepChoice(Mod.Portraits, Direction, PerfectWorks::PortraitChoices);
@@ -701,6 +730,9 @@ namespace Weltall
 			case Camera::YieldsToScenes:
 				Camera.bYieldsToScenes = !Camera.bYieldsToScenes;
 				return true;
+			case Camera::OriginalView:
+				Camera.bOriginalView = !Camera.bOriginalView;
+				return true;
 			case Camera::Follow:
 				Camera.bSteadyFollow = !Camera.bSteadyFollow;
 				return true;
@@ -733,7 +765,7 @@ namespace Weltall
 
 	ESettingsAction FSettingsPages::Activate(ESettingsPage Page, int32 Row, FPlayerSettings& Settings, bool bCustomPicked, const FSettingsContext& Context)
 	{
-		if (Page == ESettingsPage::Display && Row + Display::Hidden(Context.Display) == Display::Crt)
+		if (Page == ESettingsPage::Display && Display::RowIndex(Context.Display, Row) == Display::Crt)
 		{
 			return ESettingsAction::OpenCrt;
 		}

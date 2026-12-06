@@ -33,7 +33,7 @@ namespace
 	}
 
 	/** A display's sizes, the widest a row need show among them, and a window of none of them; every voice and subtitle given. */
-	const FSettingsContext WideDisplay{{{{1280, 720}, {1920, 1080}, {3840, 2160}, {7680, 4320}}, {1600, 900}}, {true, true, true, true}};
+	const FSettingsContext WideDisplay{{{{1280, 720}, {1920, 1080}, {3840, 2160}, {7680, 4320}}, {1600, 900}, true}, {true, true, true, true}};
 
 	/** The Sound page's rows past its volumes: the output's, then the language's. */
 	namespace SoundRow
@@ -154,7 +154,7 @@ TEST_CASE("The Modding page's balance rows show the original first and step thro
 {
 	FPlayerSettings Settings;
 	bool bCustomPicked = false;
-	REQUIRE(FSettingsPages::RowCount(ESettingsPage::Modding) == 6);
+	REQUIRE(FSettingsPages::RowCount(ESettingsPage::Modding) == 9);
 	const FSettingsRow Heading = FSettingsPages::Row(ESettingsPage::Modding, 0, Settings);
 	CHECK(Heading.bHeading);
 	CHECK(Heading.Label == Text::Modding::Balance);
@@ -167,11 +167,20 @@ TEST_CASE("The Modding page's balance rows show the original first and step thro
 		CHECK(FSettingsPages::Row(ESettingsPage::Modding, Row, Settings).Value == "Normal");
 	}
 
-	// Experience: Normal, then up to 4x and round; Left from Normal is 4x.
+	// Experience: Right from Normal is 1.5x; Left from Normal is 3/4, then 1/2, 1/4 and None, and round to 4x.
 	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 1, 1, Settings, bCustomPicked));
 	CHECK(Settings.Balance.Experience == ERewardRate::OneAndAHalf);
 	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 1, Settings).Value == "1.5x");
 	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 1, -1, Settings, bCustomPicked));
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 1, -1, Settings, bCustomPicked));
+	CHECK(Settings.Balance.Experience == ERewardRate::ThreeQuarters);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 1, Settings).Value == "3/4");
+	for (int32 Step = 0; Step < 3; ++Step)
+	{
+		REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 1, -1, Settings, bCustomPicked));
+	}
+	CHECK(Settings.Balance.Experience == ERewardRate::None);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 1, Settings).Value == "None");
 	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 1, -1, Settings, bCustomPicked));
 	CHECK(Settings.Balance.Experience == ERewardRate::Quadruple);
 	CHECK(Settings.Balance.Gold == ERewardRate::Original);
@@ -191,11 +200,32 @@ TEST_CASE("The Modding page's balance rows show the original first and step thro
 	CHECK(Settings.Balance.Encounters == EEncounterRate::None);
 	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 3, Settings).Value == "None");
 	CHECK(FSettingsPages::Activate(ESettingsPage::Modding, 3, Settings, false) == ESettingsAction::None);
-	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Label == Text::Modding::ExplorationFastForward.Label);
-	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Value == "Off");
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 4, Settings).Label == Text::Modding::DeathblowLevels.Label);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 4, Settings).Value == "On");
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 4, -1, Settings, bCustomPicked));
+	CHECK_FALSE(Settings.Balance.bDeathblowLevels);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 4, Settings).Value == "Off");
+
+	// The rules: Original first, then the rebalanced; the arena's Basic and Expert, and round again.
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Label == Text::Modding::BattleRules.Label);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Value == "Original");
 	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 5, 1, Settings, bCustomPicked));
+	CHECK(Settings.Balance.BattleRules == EBattleRules::Rebalanced);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Value == "Rebalanced");
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 6, Settings).Label == Text::Modding::ArenaRules.Label);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 6, Settings).Value == "Original");
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 6, 1, Settings, bCustomPicked));
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 6, 1, Settings, bCustomPicked));
+	CHECK(Settings.Balance.ArenaRules == EArenaRules::Expert);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 6, Settings).Value == "Expert");
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 6, 1, Settings, bCustomPicked));
+	CHECK(Settings.Balance.ArenaRules == EArenaRules::Original);
+
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 8, Settings).Label == Text::Modding::ExplorationFastForward.Label);
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 8, Settings).Value == "Off");
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Modding, 8, 1, Settings, bCustomPicked));
 	CHECK(Settings.Balance.bExplorationFastForward);
-	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 5, Settings).Value == "On");
+	CHECK(FSettingsPages::Row(ESettingsPage::Modding, 8, Settings).Value == "On");
 	CHECK(FSettingsPages::Title(ESettingsPage::Modding) == Text::Titles::Modding);
 }
 
@@ -285,7 +315,7 @@ TEST_CASE("The Perfect Works page says when its changes apply, shows the mod's p
 	REQUIRE(FSettingsPages::Step(Page, 9, 1, Settings, bCustomPicked));
 	CHECK(Value(9) == "Basic");
 	REQUIRE(FSettingsPages::Step(Page, 9, 1, Settings, bCustomPicked));
-	CHECK(Settings.PerfectWorks.Arena == EPerfectWorksArena::Expert);
+	CHECK(Settings.PerfectWorks.Arena == EArenaRules::Expert);
 	REQUIRE(FSettingsPages::Step(Page, 9, 1, Settings, bCustomPicked));
 	CHECK(Value(9) == "Original");
 
@@ -300,14 +330,14 @@ TEST_CASE("The Perfect Works page says when its changes apply, shows the mod's p
 	CHECK(Settings.PerfectWorks.bStoryMode);
 	CHECK_FALSE(Settings.PerfectWorks.bRebalancedParty);
 	CHECK_FALSE(Settings.PerfectWorks.bRebalancedEnemies);
-	CHECK(Settings.PerfectWorks.Arena == EPerfectWorksArena::Original);
+	CHECK(Settings.PerfectWorks.Arena == EArenaRules::Original);
 	REQUIRE(FSettingsPages::Step(Page, 8, 1, Settings, bCustomPicked));
 	CHECK_FALSE(Settings.PerfectWorks.bStoryMode);
 	CHECK(Settings.PerfectWorks.bRebalancedEnemies);
 	REQUIRE(FSettingsPages::Step(Page, 4, 1, Settings, bCustomPicked));
 	REQUIRE(FSettingsPages::Step(Page, 9, 1, Settings, bCustomPicked));
 	CHECK_FALSE(Settings.PerfectWorks.bStoryMode);
-	CHECK(Settings.PerfectWorks.Arena == EPerfectWorksArena::Basic);
+	CHECK(Settings.PerfectWorks.Arena == EArenaRules::Basic);
 }
 
 TEST_CASE("The options' choices wrap, and their numbers step within their ranges", "[Menu]")
@@ -630,7 +660,7 @@ TEST_CASE("The CRT filter's parts show the look in use, and changing one makes i
 	// The television's look, part by part.
 	Settings.Display.Crt = ECrtFilter::Television;
 	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 0, Settings).Label == Text::Crt::Scanlines.Label);
-	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 0, Settings).Value == "8");
+	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 0, Settings).Value == std::to_string(FCrtLook::Television().Scanlines));
 	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 1, Settings).Value == "Slots");
 	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 7, Settings).Label == Text::Crt::Curvature.Label);
 	CHECK(FSettingsPages::Row(ESettingsPage::Crt, 7, Settings).Value == "3");
@@ -660,7 +690,7 @@ TEST_CASE("The Display page cycles the field compass through four placements and
 {
 	FPlayerSettings Settings;
 	bool bCustomPicked = false;
-	const int32 Row = FSettingsPages::RowCount(ESettingsPage::Display) - 1;
+	const int32 Row = FSettingsPages::RowCount(ESettingsPage::Display) - 2;
 	CHECK(FSettingsPages::Row(ESettingsPage::Display, Row + 2, Settings, false, WideDisplay).Label == "Compass");
 	for (const std::string_view Value : {"16:9", "21:9", "Screen", "Off", "4:3"})
 	{
@@ -670,9 +700,32 @@ TEST_CASE("The Display page cycles the field compass through four placements and
 	CHECK(Settings.Field.Compass == ECompassPlacement::Wide);
 }
 
+TEST_CASE("The original field camera and the save animation can be enabled independently and persist", "[Menu]")
+{
+	FPlayerSettings Settings;
+	bool bCustom = false;
+	const int32 Camera = FSettingsPages::RowCount(ESettingsPage::Camera) - 1;
+	const int32 Card = FSettingsPages::RowCount(ESettingsPage::Display) - 1;
+	CHECK_FALSE(Settings.Camera.bOriginalView);
+	CHECK(Settings.CardAnimation == ECardAnimation::Off);
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Camera, Camera, 1, Settings, bCustom));
+	CHECK(Settings.CardAnimation == ECardAnimation::Off);
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, Card, 1, Settings, bCustom));
+	const FPlayerSettings Loaded = ReadPlayerSettings(WritePlayerSettings(Settings));
+	CHECK(Loaded.Camera.bOriginalView);
+	CHECK(Loaded.CardAnimation == ECardAnimation::Original);
+	// The animation's times follow Original, and Off follows the longest.
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, Card, 1, Settings, bCustom));
+	CHECK(Settings.CardAnimation == ECardAnimation::OneSecond);
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, Card, -1, Settings, bCustom));
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, Card, -1, Settings, bCustom));
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, Card, -1, Settings, bCustom));
+	CHECK(Settings.CardAnimation == ECardAnimation::ThreeSeconds);
+}
+
 TEST_CASE("The window's size is chosen among the display's, from the window's own", "[Menu]")
 {
-	// No window's rows where the display offers no sizes: the page begins with the picture's shape.
+	// Without window controls, the page begins with the picture's shape.
 	CHECK(FSettingsPages::RowCount(ESettingsPage::Display, WideDisplay) == FSettingsPages::RowCount(ESettingsPage::Display) + 2);
 	CHECK(FSettingsPages::Row(ESettingsPage::Display, 0, {}).Label == Text::Display::Aspect.Label);
 	CHECK(FSettingsPages::Row(ESettingsPage::Display, 2, {}, false, WideDisplay).Label == Text::Display::Aspect.Label);
@@ -714,9 +767,22 @@ TEST_CASE("The window's size is chosen among the display's, from the window's ow
 	CHECK(Settings.Display.WindowSize == FDisplaySize{1280, 720});
 
 	// A display with the one size, already chosen, has nothing to change to.
-	const FSettingsContext Single{{{{1280, 720}}, {1280, 720}}, {}};
+	const FSettingsContext Single{{{{1280, 720}}, {1280, 720}, true}, {}};
 	CHECK_FALSE(FSettingsPages::Step(ESettingsPage::Display, 1, 1, Settings, bCustomPicked, Single));
 	CHECK_FALSE(FSettingsPages::Step(ESettingsPage::Display, 1, -1, Settings, bCustomPicked, Single));
+}
+
+TEST_CASE("Fullscreen can be set and saved when the display reports no resolutions", "[Menu]")
+{
+	const FSettingsContext Context{{{}, {1280, 720}, true}, {}};
+	FPlayerSettings Settings;
+	bool bCustomPicked = false;
+	CHECK(FSettingsPages::RowCount(ESettingsPage::Display, Context) == FSettingsPages::RowCount(ESettingsPage::Display) + 1);
+	CHECK(FSettingsPages::Row(ESettingsPage::Display, 0, Settings, false, Context).Label == Text::Display::FullScreen.Label);
+	CHECK(FSettingsPages::Row(ESettingsPage::Display, 1, Settings, false, Context).Label == Text::Display::Aspect.Label);
+	REQUIRE(FSettingsPages::Step(ESettingsPage::Display, 0, 1, Settings, bCustomPicked, Context));
+	CHECK(FSettingsPages::Row(ESettingsPage::Display, 0, Settings, false, Context).Value == Text::On);
+	CHECK(ReadPlayerSettings(WritePlayerSettings(Settings)).Display.bFullScreen);
 }
 
 TEST_CASE("Every row's words are in the game's font and fit their places on the options screen", "[Menu][Content]")

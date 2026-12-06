@@ -42,6 +42,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void QuitGame();
 	/** Powers the game on from disc 1, or from disc 2 when it is the only one; false when the player's discs have neither. */
 	bool StartGame();
 	/** Tells the player the discs are missing, and looks for them every two seconds. */
@@ -75,15 +76,23 @@ private:
 	/** The screen waiting for discs added through the picker: its buttons (files, a folder), and the one going on with one disc (bContinue). */
 	void ShowDiscsPicked(bool bContinue);
 	void HideNotice();
+	/**
+	 * The game's input as the screen needs it: on a computer, the mouse shown and free while a notice has buttons to
+	 * click (the first one focused) or the folder dialog is open; otherwise captured and hidden, as play wants it.
+	 */
+	void FollowInput();
 
 	/** The game follows the player's settings as they change. */
 	FDelegateHandle SettingsChanged;
+	FDelegateHandle ChoosingChanged;
 	FTimerHandle LookAgain;
 	FTimerHandle FollowCopy;
 	TSharedPtr<SBorder> Notice;
 	TSharedPtr<STextBlock> NoticeText;
 	TSharedPtr<STextBlock> NoticeBelow;
 	TFunction<FText()> NoticeBelowText;
+	/** The shown notice's first button; none without buttons. */
+	TSharedPtr<SWidget> NoticeButton;
 	uint64 TransferSeen = 0;
 	/** The screen waiting for discs offers to go on with the one there. */
 	bool bContinueOffered = false;

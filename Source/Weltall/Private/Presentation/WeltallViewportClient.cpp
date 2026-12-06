@@ -2,6 +2,8 @@
 
 #include "Engine/GameInstance.h"
 #include "Input/TouchControlsSubsystem.h"
+#include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Rendering/TouchControlsRendering.h"
@@ -9,12 +11,40 @@
 #include "Screens/GameScreen.h"
 #include "Screens/GameScreenSubsystem.h"
 #include "Shell/PlayerSettingsSubsystem.h"
+#include "Shell/AndroidDisplay.h"
 #include "UnrealClient.h"
 
 void UWeltallViewportClient::Init(FWorldContext& WorldContext, UGameInstance* OwningGameInstance, bool bCreateNewAudioDevice)
 {
 	Super::Init(WorldContext, OwningGameInstance, bCreateNewAudioDevice);
 	bDisableWorldRendering = true;
+	AndroidDisplay::FollowRefreshRate();
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UWeltallViewportClient::FollowRefreshRate);
+	if (!GIsEditor && FApp::CanEverRender())
+	{
+		OnToggleFullscreen().AddUObject(this, &UWeltallViewportClient::KeepFullscreen);
+	}
+}
+
+void UWeltallViewportClient::BeginDestroy()
+{
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.RemoveAll(this);
+	Super::BeginDestroy();
+}
+
+void UWeltallViewportClient::FollowRefreshRate()
+{
+	AndroidDisplay::FollowRefreshRate();
+}
+
+void UWeltallViewportClient::KeepFullscreen(bool bFullscreen)
+{
+	if (UPlayerSettingsSubsystem* Settings = GetGameInstance()->GetSubsystem<UPlayerSettingsSubsystem>())
+	{
+		Weltall::FPlayerSettings Updated = Settings->Settings();
+		Updated.Display.bFullScreen = bFullscreen;
+		Settings->Change(Updated);
+	}
 }
 
 void UWeltallViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)

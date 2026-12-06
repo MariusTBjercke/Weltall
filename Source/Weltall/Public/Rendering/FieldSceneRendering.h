@@ -77,6 +77,7 @@ public:
 	uint32 GearLayout() const { return GearRevision; }
 	/** The first object row the gears' objects are drawn by: after the scenery's models and the identity. */
 	uint32 FirstGearObject() const { return GearObjectRow; }
+	uint32 ViewSpaceObject() const { return GearObjectRow - 1; }
 	/** How a gear polygon blends: bit 0 semi-transparent, bit 1 textured, bits 2-3 its page's blend mode. */
 	uint8 GearBlend(uint32 Index) const { return GearBlends[static_cast<int32>(Index)]; }
 
@@ -230,10 +231,12 @@ struct FFieldPictureStretch
  */
 struct FFieldSceneDraw
 {
-	/** Three rows per placed model, model to view space; the view-space quads take the last, the identity. */
+	/** Three rows per object, from local to view space. */
 	TArray<FVector4f> Objects;
-	/** The object (rows / 3) the view-space quads take: the characters', the particles', the children's models'. */
+	/** The object (rows / 3) the view-space quads take: the floor shadows', the particles', the children's models'. */
 	uint32 ViewObject = 0;
+	/** From this row on, camera movement transforms only the sprite's origin. */
+	int32 FirstSpriteRow = MAX_int32;
 	/** Per polygon, its corners' colors this frame (the first's top byte FieldColorFlags): the scenery's, the gears', then the dynamic polygons'. */
 	TArray<FUintVector4> Colors;
 	/**
@@ -325,7 +328,8 @@ WELTALL_API void MoveFieldSceneView(FFieldSceneDraw& Draw, const Weltall::FAffin
 /**
  * Moves the frame's view-space quads alone (the characters', the particles', the children's models') from the view they
  * were made under (From) to another (To): the scenery's objects blend between two frames' views on their own, these were
- * made with the latest frame's, and a turning camera would leave them a frame behind it.
+ * made with the latest frame's, and a turning camera would leave them a frame behind it. The standing sprites' own
+ * objects (from FirstSpriteRow on) move by their origins alone, so they keep facing the screen.
  */
 WELTALL_API void MoveFieldSceneQuadView(FFieldSceneDraw& Draw, const Weltall::FAffine& From, const Weltall::FAffine& To);
 

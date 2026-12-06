@@ -86,11 +86,27 @@ namespace
 		}
 	}
 
+	/** A standing sprite's object moved on by Move: its origin alone, so the sprite keeps facing the screen. */
+	void MoveFieldSceneSpriteOrigin(FFieldSceneDraw& Draw, int32 First, const FMatrix44f& Move)
+	{
+		const FVector3f Origin(Draw.Objects[First].W, Draw.Objects[First + 1].W, Draw.Objects[First + 2].W);
+		const FVector3f Moved = Move.TransformPosition(Origin);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			Draw.Objects[First + Axis].W = Moved[Axis];
+		}
+	}
+
 	/** Every object's rows moved on by Move, a view-space point's way to where it is drawn. */
 	void MoveFieldSceneObjects(FFieldSceneDraw& Draw, const FMatrix44f& Move)
 	{
 		for (int32 First = 0; First + 2 < Draw.Objects.Num(); First += 3)
 		{
+			if (First >= Draw.FirstSpriteRow)
+			{
+				MoveFieldSceneSpriteOrigin(Draw, First, Move);
+				continue;
+			}
 			MoveFieldSceneObject(Draw, First, Move);
 		}
 		// The world's up turns with the view: the shadows and the see-through holes test against it where things are drawn.
@@ -164,7 +180,13 @@ void MoveFieldSceneQuadView(FFieldSceneDraw& Draw, const Weltall::FAffine& From,
 	{
 		return;
 	}
-	MoveFieldSceneObject(Draw, First, FromMatrix.Inverse() * RowVectorMatrix(To));
+	const FMatrix44f Move = FromMatrix.Inverse() * RowVectorMatrix(To);
+	MoveFieldSceneObject(Draw, First, Move);
+	// The standing sprites' own objects were placed by the same view: their origins move with it, their faces stay to the screen.
+	for (int32 Sprite = FMath::Max(Draw.FirstSpriteRow, 0); Sprite < Draw.Objects.Num() - 2; Sprite += 3)
+	{
+		MoveFieldSceneSpriteOrigin(Draw, Sprite, Move);
+	}
 }
 
 FMatrix44f RowVectorFieldView(const Weltall::FAffine& View)
@@ -259,6 +281,7 @@ bool BuildFieldFrameDraw(const Weltall::FFieldScene& Scene, const Weltall::FFiel
 	const FFieldSceneMesh& Mesh, const FFieldRenderOptions& Options, FFieldSceneDraw& Draw, Weltall::FTexelKindCache* TexelKinds, Weltall::FFieldSeeThroughFade* SeeThroughFade)
 {
 	Draw.Objects.Reset();
+	Draw.FirstSpriteRow = MAX_int32;
 	Draw.Colors.Reset();
 	Draw.DynamicCorners.Reset();
 	Draw.DynamicPolygons.Reset();
@@ -324,14 +347,13 @@ bool BuildFieldFrameDraw(const Weltall::FFieldScene& Scene, const Weltall::FFiel
 	}
 	Draw.bGearsDrawn = DoGearsFitMesh(Latest, Mesh);
 	AddGearColors(Latest, Mesh, Draw);
+	AddGearObjects(Latest, Before, Alpha, Draw);
 	AddFieldCharacterQuads(Latest, Before, Alpha, Mesh, Draw);
 	AddFieldParticleQuads(Latest, Before, Alpha, Mesh, Draw);
 	AddFieldSpriteModels(Latest, Before, Alpha, Mesh, Draw);
 	AddFieldChangedModels(Scene, Latest, Before, Alpha, Mesh, Draw);
 	AddFieldReleasedJoins(Scene, Latest, Before, Mesh, Draw);
 	AddFieldBackdrop(Latest, Before, Alpha, Mesh, Draw);
-	// The gears' rows after the identity the quads above are drawn by, then their cloths.
-	AddGearObjects(Latest, Before, Alpha, Draw);
 	AddFieldSeeThroughHoles(Scene, Latest, Before, Alpha, Mesh, Options, Draw, SeeThroughFade);
 	AddGearCloths(Latest, Before, Alpha, Mesh, Draw);
 	AddFieldPictureStretch(Scene, Latest, Before, Alpha, Mesh, Draw);

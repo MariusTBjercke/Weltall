@@ -14,6 +14,9 @@ result lands in out/builds/<Configuration>/<Platform> (Windows with Weltall.exe 
 Weltall.sh), and the discs of the checkout's Games folder are hard-linked into a Games folder beside it.
 The full log of each build is out/builds/<Configuration>.log (Windows) or <Configuration>-Linux.log.
 
+A Windows or Linux package has recomplauncher.json beside its program (recomplauncher.py): how RecompLauncher sets the
+game up, starts it and finds its saves and logs.
+
 The port's own story documents (Content/Story) are exported with the sources and staged as loose text files
 beside the cooked content; the check counts them in the export and finds that count in the package's log. Its
 example scenes (Content/Examples) are staged the same way, for the Modding page to copy into Mods as an expansion.
@@ -45,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import android
+import recomplauncher
 
 REPO = Path(__file__).resolve().parent.parent
 STORY = "Content/Story"
@@ -57,6 +61,8 @@ CONFIGURATIONS = ["DebugGame", "Development", "Shipping"]
 CREATE_NO_WINDOW = 0x08000000
 # The player's own folders beside the game, carried into every new build of a package.
 PLAYER_FOLDERS = ["Assets", "Mods"]
+# Portable profiles are kept across local rebuilds but omitted from release archives.
+RETAINED_FOLDERS = [*PLAYER_FOLDERS, "Portable"]
 # How long a finished package's move into place waits for a file in it that another program (a virus scan of the fresh
 # files) still holds open: Windows refuses to move a folder meanwhile.
 MOVE_TRIES = 30
@@ -206,7 +212,7 @@ def build(configuration, platform, ue_root):
     package = BUILDS / configuration / platform.name
     package.parent.mkdir(parents=True, exist_ok=True)
     previous = package.with_name(package.name + ".old")
-    for kept in PLAYER_FOLDERS:
+    for kept in RETAINED_FOLDERS:
         if (previous / kept).exists():
             print(f"Local {kept.lower()} remain in {previous / kept}; move them to a safe folder before rebuilding")
             return False
@@ -231,8 +237,8 @@ def build(configuration, platform, ue_root):
 
 
 def retain_player_folders(previous, package):
-    """Moves the player's own replacements and mods out of the old build before that build is removed."""
-    for kept in PLAYER_FOLDERS:
+    """Moves player folders out of the old build before that build is removed."""
+    for kept in RETAINED_FOLDERS:
         source = previous / kept
         if not source.exists():
             continue
@@ -255,6 +261,23 @@ def move_into_place(built, package):
         except PermissionError:
             time.sleep(MOVE_WAIT_SECONDS)
     built.rename(package)
+
+
+def game_program(package, platform):
+    """The game's executable in a desktop package folder; none when it has none."""
+    binaries = package / platform.binaries
+    return next((path for path in binaries.glob("Weltall*") if path.suffix in ("", ".exe")), None) if binaries.is_dir() else None
+
+
+def write_launcher_manifest(configuration, platform):
+    """Puts RecompLauncher's manifest beside the desktop package's program; false if the package has no program."""
+    package = BUILDS / configuration / platform.name
+    program = game_program(package, platform)
+    if program is None:
+        print(f"{configuration}: no {platform.name} program for {recomplauncher.NAME}")
+        return False
+    recomplauncher.write(package, platform.name, program)
+    return True
 
 
 def link_games(configuration, platform):
@@ -319,8 +342,7 @@ def run_on_emulator(package, configuration, seconds, log_path):
 def run_desktop(package, platform, seconds, log_path):
     """Runs a desktop package without a window or sound for some seconds, its log in log_path: None if it still ran,
     else how it ended."""
-    binaries = package / platform.binaries
-    executable = next((path for path in binaries.glob("Weltall*") if path.suffix in ("", ".exe")), None) if binaries.is_dir() else None
+    executable = game_program(package, platform)
     if executable is None:
         raise RuntimeError(f"no {platform.name} package to check in {package.relative_to(REPO)}")
     arguments = ["-nullrhi", "-nosound", "-unattended"]
@@ -368,7 +390,7 @@ def archive(configuration, platform):
         return archive_android(configuration, package)
     revision_file = package / "Revision.txt"
     binaries = package / platform.binaries
-    executable = next((path for path in binaries.glob("Weltall*") if path.suffix in ("", ".exe")), None) if binaries.is_dir() else None
+    executable = game_program(package, platform)
     if not revision_file.is_file() or executable is None:
         print(f"{configuration}: no {platform.name} package to archive")
         return False
@@ -376,7 +398,7 @@ def archive(configuration, platform):
     name = f"Weltall-{revision}-{platform.name}" + ("" if configuration == "Shipping" else f"-{configuration}")
     RELEASES.mkdir(parents=True, exist_ok=True)
     # Local disc images and exports never enter a release archive.
-    kept = {"games"} | {folder.casefold() for folder in PLAYER_FOLDERS}
+    kept = {"games"} | {folder.casefold() for folder in RETAINED_FOLDERS}
     files = sorted(path for path in package.rglob("*") if path.is_file() and path.relative_to(package).parts[0].casefold() not in kept)
     release = RELEASES / f"{name}.zip"
     programs = None
@@ -457,6 +479,7 @@ def main():
             if built:
                 (BUILDS / configuration / platform.name / "Revision.txt").write_text(revision + "\n", encoding="utf-8")
                 if platform.name != "Android":
+                    ok &= write_launcher_manifest(configuration, platform)
                     link_games(configuration, platform)
     for configuration in checked_configurations:
         checked = check(configuration, platform, args.check_seconds)
